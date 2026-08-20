@@ -1,0 +1,423 @@
+import React, { useEffect, useRef, useState } from "react";
+import { Database, Terminal, Sparkles, FileText, Flag,  ArrowUpRight, ArrowRight } from "lucide-react";
+
+/* -----------------------------------------------------------
+   Fonts: Newsreader (paper/editorial), IBM Plex Mono (data/system),
+   IBM Plex Sans (interface copy). Three roles, three jobs.
+------------------------------------------------------------ */
+const FontStyles = () => (
+  <style>{`
+    @import url('https://fonts.googleapis.com/css2?family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600;1,6..72,400;1,6..72,500&family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600&display=swap');
+    .f-paper { font-family: 'Newsreader', Georgia, serif; }
+    .f-mono { font-family: 'IBM Plex Mono', monospace; }
+    .f-sans { font-family: 'IBM Plex Sans', sans-serif; }
+    @media (prefers-reduced-motion: reduce) {
+      .reveal { transition: none !important; opacity: 1 !important; transform: none !important; }
+    }
+  `}</style>
+);
+
+/* -----------------------------------------------------------
+   Scroll reveal
+------------------------------------------------------------ */
+function useReveal() {
+  useEffect(() => {
+    const els = document.querySelectorAll(".reveal");
+    const io = new IntersectionObserver(
+      (entries) => {
+        entries.forEach((entry) => {
+          if (entry.isIntersecting) {
+            entry.target.classList.add("is-visible");
+            io.unobserve(entry.target);
+          }
+        });
+      },
+      { threshold: 0.15 }
+    );
+    els.forEach((el) => io.observe(el));
+    return () => io.disconnect();
+  }, []);
+}
+
+const Reveal = ({ children, delay = 0, className = "" }) => (
+  <div
+    className={`reveal ${className}`}
+    style={{
+      opacity: 0,
+      transform: "translateY(18px)",
+      transition: `opacity 0.7s ease ${delay}ms, transform 0.7s ease ${delay}ms`,
+    }}
+  >
+    {children}
+  </div>
+);
+
+/* inject the is-visible rule via a plain <style> since we can't touch globals.css */
+const RevealCss = () => (
+  <style>{`.reveal.is-visible { opacity: 1 !important; transform: translateY(0) !important; }`}</style>
+);
+
+/* -----------------------------------------------------------
+   Colors (inline, not Tailwind arbitrary classes)
+------------------------------------------------------------ */
+const C = {
+  canvas: "#15181B",
+  canvasSoft: "#1C2024",
+  paper: "#FAF8F3",
+  paperLine: "#E4E0D4",
+  ink: "#181B1F",
+  inkSoft: "#5C5A52",
+  flag: "#D8481F",
+  flagSoft: "#F3D9CC",
+  verified: "#6E8F7C",
+  wire: "#33383D",
+  mist: "#9BA6AD",
+};
+
+/* -----------------------------------------------------------
+   Mini SVG chart, rebuilt from the real weekly-revenue-by-region
+   output (simplified to Northeast vs. company-average, since that's
+   the story the narrative tells).
+------------------------------------------------------------ */
+function TrendChart() {
+  // Approximate weekly indices from the actual 26-week series
+  const ne = [42,38,45,41,45,40,45,45,43,43,46,41,45,44,42,39,46,39,35,33,34,34,36,35,50,49];
+  const avg = [37,36,38,38,39,38,40,41,39,39,40,39,41,40,40,38,41,39,37,36,37,37,38,38,42,43];
+  const w = 560, h = 200, pad = 28;
+  const max = 52, min = 30;
+  const x = (i) => pad + (i / (ne.length - 1)) * (w - pad * 2);
+  const y = (v) => h - pad - ((v - min) / (max - min)) * (h - pad * 2);
+  const path = (arr) => arr.map((v, i) => `${i === 0 ? "M" : "L"} ${x(i).toFixed(1)} ${y(v).toFixed(1)}`).join(" ");
+
+  return (
+    <svg viewBox={`0 0 ${w} ${h}`} className="w-full h-auto">
+      {/* anomaly band, weeks 19-20 */}
+      <rect x={x(18)} y={pad} width={x(20) - x(18)} height={h - pad * 2} fill={C.flag} opacity="0.08" />
+      <text x={x(19)} y={pad - 8} textAnchor="middle" className="f-mono" fontSize="9" fill={C.flag}>
+        wk 19–20
+      </text>
+      {/* gridline */}
+      <line x1={pad} y1={h - pad} x2={w - pad} y2={h - pad} stroke={C.paperLine} strokeWidth="1" />
+      {/* company avg */}
+      <path d={path(avg)} fill="none" stroke={C.mist} strokeWidth="2" />
+      {/* northeast */}
+      <path d={path(ne)} fill="none" stroke={C.flag} strokeWidth="2.5" />
+      <circle cx={x(ne.length - 1)} cy={y(ne[ne.length - 1])} r="3.5" fill={C.flag} />
+    </svg>
+  );
+}
+
+/* -----------------------------------------------------------
+   Small building blocks
+------------------------------------------------------------ */
+const Eyebrow = ({ children, color = C.mist }) => (
+  <div className="f-mono uppercase tracking-widest text-xs" style={{ color, letterSpacing: "0.12em" }}>
+    {children}
+  </div>
+);
+
+const FlagTag = ({ children }) => (
+  <span
+    className="f-mono text-xs px-2 py-1 rounded-sm inline-flex items-center gap-1"
+    style={{ background: C.flagSoft, color: C.flag }}
+  >
+    <Flag size={11} strokeWidth={2.5} />
+    {children}
+  </span>
+);
+
+const StackTag = ({ children }) => (
+  <span
+    className="f-mono text-xs px-2.5 py-1 rounded-sm border"
+    style={{ borderColor: C.wire, color: C.mist }}
+  >
+    {children}
+  </span>
+);
+
+/* =============================================================
+   MAIN PAGE
+============================================================= */
+export default function AuroraReportingCaseStudy() {
+  useReveal();
+
+  const pipelineStages = [
+    {
+      icon: Database,
+      label: "01 · Data",
+      title: "Raw sales lands in SQL",
+      body:
+        "Weekly revenue by region and category loads into SQLite. Nothing downstream touches raw rows again — every number from here on is a query result.",
+    },
+    {
+      icon: Terminal,
+      label: "02 · Analysis",
+      title: "KPI logic, written in SQL",
+      body:
+        "Week-over-week change, each region against its own trailing 4-week average, and an anomaly query that flags any region-week deviating more than 15%. The flagging is SQL, not AI judgment.",
+    },
+    {
+      icon: Sparkles,
+      label: "03 · Narrative",
+      title: "Claude writes the summary",
+      body:
+        "Only the verified KPI JSON — never raw data — goes into the prompt. The model is constrained to state only what the numbers support, and to label inferred causes as hypotheses.",
+    },
+    {
+      icon: FileText,
+      label: "04 · Report",
+      title: "Assembled into a Word doc",
+      body:
+        "Chart, narrative, and KPI table combine into a client-ready .docx — regenerated weekly with no manual analysis in between.",
+    },
+  ];
+
+  return (
+    <div className="min-h-screen w-full" style={{ background: C.canvas }}>
+      <FontStyles />
+      <RevealCss />
+
+      {/* ============ HERO ============ */}
+      <section className="relative px-6 md:px-16 pt-24 pb-20 overflow-hidden">
+        <div className="max-w-4xl mx-auto">
+          <Reveal>
+            <div className="f-mono text-xs flex items-center gap-2 mb-8" style={{ color: C.mist }}>
+              <span style={{ color: C.flag }}>●</span> PORTFOLIO PROJECT — DATA / BA
+            </div>
+          </Reveal>
+
+          <Reveal delay={80}>
+            <h1
+              className="f-paper italic text-4xl md:text-6xl leading-tight mb-6"
+              style={{ color: "#F3F1EA" }}
+            >
+              A pipeline that reads a spreadsheet <br className="hidden md:block" />
+              and writes the memo.
+            </h1>
+          </Reveal>
+
+          <Reveal delay={160}>
+            <p className="f-sans text-base md:text-lg max-w-2xl leading-relaxed" style={{ color: C.mist }}>
+              Automated Executive Reporting Pipeline — SQL computes the KPIs, Claude writes
+              the executive narrative from those verified numbers, and the result lands as a
+              polished Word report. No dashboard someone still has to interpret.
+            </p>
+          </Reveal>
+
+          <Reveal delay={240}>
+            <div className="flex flex-wrap gap-2 mt-8">
+              {["SQL", "Python", "Claude API", "Node.js / docx", "openpyxl"].map((s) => (
+                <StackTag key={s}>{s}</StackTag>
+              ))}
+            </div>
+          </Reveal>
+
+          <Reveal delay={320}>
+            <div className="flex flex-wrap items-center gap-4 mt-10">
+              <a
+                href="#report"
+                className="f-sans text-sm px-5 py-3 rounded-sm inline-flex items-center gap-2 transition-opacity hover:opacity-90"
+                style={{ background: C.flag, color: "#FAF8F3" }}
+              >
+                See the generated report <ArrowRight size={15} />
+              </a>
+              <a
+                href="https://github.com/kritikajain14"
+                target="_blank"
+                rel="noreferrer"
+                className="f-sans text-sm px-5 py-3 rounded-sm inline-flex items-center gap-2 border transition-colors hover:border-white/30"
+                style={{ borderColor: C.wire, color: C.mist }}
+              >
+                 View source <ArrowRight size={15} />
+              </a>
+            </div>
+          </Reveal>
+        </div>
+      </section>
+
+      {/* ============ PIPELINE ============ */}
+      <section className="px-6 md:px-16 py-20" style={{ background: C.canvasSoft }}>
+        <div className="max-w-5xl mx-auto">
+          <Reveal>
+            <Eyebrow>How it works</Eyebrow>
+            <h2 className="f-paper text-3xl md:text-4xl mt-3 mb-14" style={{ color: "#F3F1EA" }}>
+              Four stages, one direction.
+            </h2>
+          </Reveal>
+
+          <div className="grid md:grid-cols-2 gap-px" style={{ background: C.wire }}>
+            {pipelineStages.map((stage, i) => (
+              <Reveal delay={i * 90} key={stage.title}>
+                <div className="p-8 h-full" style={{ background: C.canvasSoft }}>
+                  <div className="flex items-center justify-between mb-6">
+                    <span className="f-mono text-xs" style={{ color: C.flag }}>{stage.label}</span>
+                    <stage.icon size={18} color={C.mist} strokeWidth={1.6} />
+                  </div>
+                  <h3 className="f-paper text-xl mb-3" style={{ color: "#F3F1EA" }}>{stage.title}</h3>
+                  <p className="f-sans text-sm leading-relaxed" style={{ color: C.mist }}>{stage.body}</p>
+                </div>
+              </Reveal>
+            ))}
+          </div>
+        </div>
+      </section>
+
+      {/* ============ THE REPORT (paper section) ============ */}
+      <section id="report" className="px-6 md:px-16 py-24" style={{ background: C.canvas }}>
+        <div className="max-w-4xl mx-auto">
+          <Reveal>
+            <Eyebrow color={C.flagSoft}>What it actually produced</Eyebrow>
+            <h2 className="f-paper text-3xl md:text-4xl mt-3 mb-4" style={{ color: "#F3F1EA" }}>
+              One real run, week 26.
+            </h2>
+            <p className="f-sans text-sm max-w-xl mb-14" style={{ color: C.mist }}>
+              The SQL anomaly query caught a real dip in the synthetic Northeast data — this is
+              the report Claude wrote from that finding, unedited.
+            </p>
+          </Reveal>
+
+          {/* Paper card */}
+          <Reveal delay={100}>
+            <div
+              className="rounded-sm p-8 md:p-12 shadow-2xl"
+              style={{ background: C.paper, color: C.ink }}
+            >
+              <div className="flex items-center justify-between mb-1">
+                <span className="f-mono text-xs uppercase tracking-wide" style={{ color: C.inkSoft }}>
+                  NovaWell
+                </span>
+                <span className="f-mono text-xs" style={{ color: C.inkSoft }}>Week 26</span>
+              </div>
+              <h3 className="f-paper text-2xl md:text-3xl mb-6" style={{ color: C.ink }}>
+                Weekly Executive Report
+              </h3>
+              <div className="h-px w-full mb-8" style={{ background: C.paperLine }} />
+
+              <p className="f-paper text-[15px] md:text-base leading-relaxed mb-8" style={{ color: C.ink }}>
+                The headline this week is Northeast&rsquo;s sharp recovery. After a distribution
+                disruption pulled the region roughly 19&ndash;20% below its trailing average in
+                weeks 19 and 20, Northeast revenue rebounded to $49,337 this week, now running
+                29.6% above its own 4-week baseline and reclaiming its position as the
+                top-performing region. Total company revenue grew a modest 1.5% week-over-week
+                to $167,978&mdash;but that flat headline number masks the real story.
+              </p>
+
+              <div className="mb-8">
+                <TrendChart />
+                <div className="flex items-center gap-4 mt-2">
+                  <span className="f-mono text-xs flex items-center gap-1" style={{ color: C.flag }}>
+                    <span className="inline-block w-3 h-0.5" style={{ background: C.flag }} /> Northeast
+                  </span>
+                  <span className="f-mono text-xs flex items-center gap-1" style={{ color: C.mist }}>
+                    <span className="inline-block w-3 h-0.5" style={{ background: C.mist }} /> Company avg.
+                  </span>
+                </div>
+              </div>
+
+              {/* KPI table */}
+              <table className="w-full f-mono text-xs md:text-sm">
+                <thead>
+                  <tr style={{ borderBottom: `1px solid ${C.paperLine}` }}>
+                    <th className="text-left py-2 font-medium" style={{ color: C.inkSoft }}>Region</th>
+                    <th className="text-right py-2 font-medium" style={{ color: C.inkSoft }}>Latest wk</th>
+                    <th className="text-right py-2 font-medium" style={{ color: C.inkSoft }}>4-wk avg</th>
+                    <th className="text-right py-2 font-medium" style={{ color: C.inkSoft }}>vs. avg</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {[
+                    ["South", "$39,493", "$39,810", "-0.8%", false],
+                    ["Midwest", "$35,838", "$34,328", "+4.4%", false],
+                    ["West", "$43,311", "$39,116", "+10.7%", false],
+                    ["Northeast", "$49,337", "$38,081", "+29.6%", true],
+                  ].map(([region, latest, avg, delta, flagged]) => (
+                    <tr key={region} style={{ borderBottom: `1px solid ${C.paperLine}` }}>
+                      <td className="py-2.5" style={{ color: C.ink }}>{region}</td>
+                      <td className="py-2.5 text-right" style={{ color: C.ink }}>{latest}</td>
+                      <td className="py-2.5 text-right" style={{ color: C.inkSoft }}>{avg}</td>
+                      <td className="py-2.5 text-right flex items-center justify-end gap-1.5" style={{ color: flagged ? C.flag : C.verified }}>
+                        {delta}
+                        {flagged && <Flag size={11} strokeWidth={2.5} />}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+
+              <div className="flex items-center gap-2 mt-6">
+                <FlagTag>anomaly detected · wk 19–20</FlagTag>
+                <span className="f-mono text-xs" style={{ color: C.inkSoft }}>
+                  &gt; 15% below trailing average
+                </span>
+              </div>
+            </div>
+          </Reveal>
+        </div>
+      </section>
+
+      {/* ============ WHY IT'S BUILT THIS WAY ============ */}
+      <section className="px-6 md:px-16 py-24" style={{ background: C.canvasSoft }}>
+        <div className="max-w-3xl mx-auto">
+          <Reveal>
+            <Eyebrow>Design decisions</Eyebrow>
+            <h2 className="f-paper text-3xl md:text-4xl mt-3 mb-12" style={{ color: "#F3F1EA" }}>
+              Three choices that mattered.
+            </h2>
+          </Reveal>
+
+          {[
+            {
+              t: "The model never sees raw data.",
+              b: "Only pre-computed, SQL-verified KPIs go into the prompt. If a number in the report is ever wrong, the fix is in the SQL — not a guess about what the model was thinking.",
+            },
+            {
+              t: "Anomaly detection lives in SQL, not the prompt.",
+              b: "\u201CFlag anything more than 15% below trailing average\u201D is a query, not an instruction to the model. Claude's job is explaining what was found, not deciding what counts as anomalous.",
+            },
+            {
+              t: "The narrative has to separate fact from hypothesis.",
+              b: "The system prompt requires inferred causes to be labeled explicitly \u2014 \u201Clikely due to...\u201D \u2014 rather than stated as settled fact. An executive reading this can tell what's known from what's a lead worth checking.",
+            },
+          ].map((item, i) => (
+            <Reveal delay={i * 100} key={item.t}>
+              <div className="flex gap-6 py-6" style={{ borderTop: i > 0 ? `1px solid ${C.wire}` : "none" }}>
+                <span className="f-mono text-xs pt-1 shrink-0" style={{ color: C.flag }}>
+                  {String(i + 1).padStart(2, "0")}
+                </span>
+                <div>
+                  <h3 className="f-paper text-lg mb-2" style={{ color: "#F3F1EA" }}>{item.t}</h3>
+                  <p className="f-sans text-sm leading-relaxed" style={{ color: C.mist }}>{item.b}</p>
+                </div>
+              </div>
+            </Reveal>
+          ))}
+        </div>
+      </section>
+
+      {/* ============ FOOTER / CTA ============ */}
+      <section className="px-6 md:px-16 py-20 border-t" style={{ borderColor: C.wire }}>
+        <div className="max-w-4xl mx-auto flex flex-col md:flex-row md:items-end justify-between gap-8">
+          <Reveal>
+            <p className="f-sans text-xs uppercase tracking-widest mb-3" style={{ color: C.mist, letterSpacing: "0.12em" }}>
+              Built as a portfolio project
+            </p>
+            <h2 className="f-paper text-2xl md:text-3xl max-w-md" style={{ color: "#F3F1EA" }}>
+              SQL analysis, AI-assisted writing, one clean deliverable.
+            </h2>
+          </Reveal>
+          <Reveal delay={100}>
+            <a
+              href="https://github.com/kritikajain14"
+              target="_blank"
+              rel="noreferrer"
+              className="f-sans text-sm inline-flex items-center gap-2 pb-1 border-b transition-colors hover:opacity-80"
+              style={{ color: "#F3F1EA", borderColor: C.flag }}
+            >
+              View full repo on GitHub <ArrowUpRight size={15} />
+            </a>
+          </Reveal>
+        </div>
+      </section>
+    </div>
+  );
+}
